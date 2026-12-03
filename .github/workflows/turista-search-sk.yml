@@ -1,0 +1,44 @@
+name: Build and publish Slovakia search pack
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/turista-search-sk.yml'
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency: turista-search-sk-v1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build database and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view search-sk-v1 --json isDraft --jq '.isDraft' > existing-release 2>/dev/null; then
+            if grep -qx false existing-release; then
+              echo "Release already published; no overwrite."
+              exit 0
+            fi
+            echo "Draft search-sk-v1 exists; review it before publishing."
+            exit 1
+          fi
+          python -m pip install 'osmium==4.3.2'
+          source=https://download.geofabrik.de/europe/slovakia/slovakia-261201.osm.pbf
+          curl --fail --location --retry 4 --proto '=https' --proto-redir '=https' --write-out '%{url_effective}\n' "$source" -o slovakia.osm.pbf > source-url
+          python search/build_search.py slovakia.osm.pbf dist
+          cp search/SEARCH-OSM-ODBL.md release-notes.md
+          printf '\nExact input: %s\nBuild commit: %s\n' "$(cat source-url)" "$GITHUB_SHA" >> release-notes.md
+          sha256sum slovakia.osm.pbf >> release-notes.md
+          gh release create search-sk-v1 dist/turista-search-sk-v1.db.gz dist/turista-search-sk-v1.db.gz.sha256 \
+            --target "$GITHUB_SHA" --title "Turista: Slovakia offline search v1" --notes-file release-notes.md --draft --latest=false
+          gh release edit search-sk-v1 --draft=false --latest=false
