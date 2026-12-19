@@ -49,7 +49,16 @@ jobs:
         run: |
           test -d "$ANDROID_SDK_ROOT"
           printf 'sdk.dir=%s\n' "$ANDROID_SDK_ROOT" > local.properties
-          sdkmanager "platforms;android-37" "ndk;29.0.14206865"
+          # Hosted runners do not always put sdkmanager on PATH.
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ] && [ -d "$ANDROID_SDK_ROOT/cmdline-tools" ]; then
+            SDKMANAGER="$(find -L "$ANDROID_SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          fi
+          if [ -n "$SDKMANAGER" ]; then
+            "$SDKMANAGER" "platforms;android-37" "ndk;29.0.14206865"
+          else
+            echo "sdkmanager unavailable on PATH or in cmdline-tools; let AGP resolve missing SDK components, as in upstream SDK CI."
+          fi
           df -h
 
       - name: Build ARM64 local Maven SDK
