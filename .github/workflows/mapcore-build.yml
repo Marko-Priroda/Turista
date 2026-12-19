@@ -49,25 +49,18 @@ jobs:
         run: |
           test -d "$ANDROID_SDK_ROOT"
           printf 'sdk.dir=%s\n' "$ANDROID_SDK_ROOT" > local.properties
-          # Android 17 is still distributed through preview channels on some runners.
+          # SDK Manager names major/minor Android 17 platform packages explicitly.
           SDKMANAGER="$(command -v sdkmanager || true)"
           if [ -z "$SDKMANAGER" ] && [ -d "$ANDROID_SDK_ROOT/cmdline-tools" ]; then
             SDKMANAGER="$(find -L "$ANDROID_SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
           fi
           test -n "$SDKMANAGER"
-          "$SDKMANAGER" --list --channel=3 > "$RUNNER_TEMP/sdk-packages.txt"
-          grep -E 'platforms;android-(36|37)|ndk;29\.' "$RUNNER_TEMP/sdk-packages.txt" || true
-          COMPILE_SDK=37
-          if [ ! -f "$ANDROID_SDK_ROOT/platforms/android-37/android.jar" ]; then
-            if ! "$SDKMANAGER" --channel=3 "platforms;android-37" || [ ! -f "$ANDROID_SDK_ROOT/platforms/android-37/android.jar" ]; then
-              echo "API 37 unavailable; attempt a compatible API 36 build without changing engine sources."
-              COMPILE_SDK=36
-              "$SDKMANAGER" "platforms;android-36"
-              test -f "$ANDROID_SDK_ROOT/platforms/android-36/android.jar"
-            fi
+          if [ ! -f "$ANDROID_SDK_ROOT/platforms/android-37.0/android.jar" ]; then
+            "$SDKMANAGER" --channel=3 "platforms;android-37.0"
           fi
+          test -f "$ANDROID_SDK_ROOT/platforms/android-37.0/android.jar"
           "$SDKMANAGER" --channel=3 "ndk;29.0.14206865"
-          echo "BUILD_COMPILE_SDK=$COMPILE_SDK" >> "$GITHUB_ENV"
+          echo "BUILD_COMPILE_SDK=37" >> "$GITHUB_ENV"
           df -h
 
       - name: Build ARM64 local Maven SDK
