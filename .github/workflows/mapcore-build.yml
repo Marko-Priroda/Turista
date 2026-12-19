@@ -1,0 +1,79 @@
+name: Build Organic Maps SDK (ARM64)
+
+on:
+  push:
+    branches: [mapcore-build]
+    paths:
+      - '.github/workflows/mapcore-build.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mapcore-build
+  cancel-in-progress: true
+
+jobs:
+  sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      SDK_VERSION: 0.0.0-sdk-check
+    steps:
+      - name: Checkout pinned open-source engine
+        uses: actions/checkout@v6
+        with:
+          repository: organicmaps/organicmaps
+          ref: 49a72dc936db4e27b65673100680677680c736ee
+          path: engine
+          fetch-depth: 200
+          persist-credentials: false
+
+      - name: Install native build tools
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y ninja-build
+          df -h
+
+      - name: Initialize upstream submodules
+        working-directory: engine
+        run: git submodule update --init --recursive --depth 1 --jobs 8
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Configure Android SDK
+        working-directory: engine/android
+        run: |
+          test -d "$ANDROID_SDK_ROOT"
+          printf 'sdk.dir=%s\n' "$ANDROID_SDK_ROOT" > local.properties
+          sdkmanager "platforms;android-37" "ndk;29.0.14206865"
+          df -h
+
+      - name: Build ARM64 local Maven SDK
+        working-directory: engine/android
+        run: |
+          ./gradlew --no-daemon -Parm64 -Pnjobs=2 -PsdkVersion="$SDK_VERSION" publishSdkForChecks
+
+      - name: Verify native library and package local Maven repository
+        working-directory: engine
+        run: |
+          REPO=android/build/sdk-check/repository
+          AAR=$(find "$REPO/app/organicmaps/sdk/sdk/$SDK_VERSION" -name '*.aar' -print -quit)
+          test -n "$AAR"
+          unzip -Z1 "$AAR" | grep '^jni/arm64-v8a/.*\.so$'
+          mkdir -p "$RUNNER_TEMP/mapcore-sdk"
+          cp -a "$REPO" "$RUNNER_TEMP/mapcore-sdk/repository"
+          cp LICENSE DATA_LICENSE.txt "$RUNNER_TEMP/mapcore-sdk/"
+          git rev-parse HEAD > "$RUNNER_TEMP/mapcore-sdk/ENGINE_COMMIT"
+          du -sh "$RUNNER_TEMP/mapcore-sdk"
+
+      - name: Save SDK locally built from upstream
+        uses: actions/upload-artifact@v7
+        with:
+          name: organicmaps-sdk-arm64
+          path: ${{ runner.temp }}/mapcore-sdk/
+          if-no-files-found: error
+          retention-days: 1
